@@ -71,6 +71,7 @@ table{border-collapse:collapse;width:100%;min-width:1250px;background:#fff}th,td
 .pin-skip{margin-top:20px;background:none;border:0;color:#8b97a8;cursor:pointer;font-size:13px}
 @keyframes shk{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}.shake{animation:shk .3s}
 @media print{.lg{display:none!important}}
+#items:not(.perbox) .rate-col{display:none}
 </style>
 <input type="file" id="photoFile" accept="image/*" style="display:none">
 <div class="pv" id="pv"><div class="pv-top"><b id="pvTitle"></b>
@@ -118,22 +119,24 @@ table{border-collapse:collapse;width:100%;min-width:1250px;background:#fff}th,td
       <div class="field"><label>Diskon 1 (Rp) — isi manual</label><input id="disc1" class="manual money" value="599929" inputmode="numeric"></div>
       <div class="field"><label>Diskon 2 (Rp) — isi manual</label><input id="disc2" class="manual money" value="8250000" inputmode="numeric"></div>
       <div class="field"><label>Total Diskon</label><input id="discTotal" readonly value="0"></div>
+      <div class="field"><label>Cara bagi Diskon 2</label><select id="discMode" style="width:100%;padding:8px;border:1px solid #d9e0ea;border-radius:7px;font:inherit;background:#fff"><option value="prop">Proporsional (nilai barang)</option><option value="box">Per boks (tarif tiap barang)</option></select></div>
     </div>
     
   </div>
   <input type="file" id="xlsFile" accept=".xlsx,.xls,.csv" multiple style="display:none">
+  <div id="rateWarn" role="alert" style="display:none;margin:8px 0;padding:8px 12px;border-radius:7px;background:#fdecec;color:#b42318;font-weight:700;font-size:13px"></div>
   <div class="price-cards" id="priceCards"></div>
   </div>
   <aside class="note-card"><strong>Catatan penggunaan</strong><ol>
-<li>Diskon dibagi ke tiap barang secara proporsional terhadap nilai jumlah masing-masing barang.</li>
+<li>Diskon 1 dibagi proporsional terhadap nilai barang. Diskon 2 bisa dibagi proporsional atau per boks (pilih di "Cara bagi Diskon 2").</li>
 <li>Harga invoice diasumsikan sudah termasuk PPN; PPN tidak ditambahkan lagi.</li>
 <li>Ubah kode, deskripsi, qty, isi per boks, harga, dan diskon sesuai invoice. Kolom hitungan akan otomatis berubah.</li>
 <li>Kolom kuning/huruf biru adalah input manual. Gunakan tombol Cetak / Simpan PDF untuk menyimpan laporan.</li>
 </ol></aside></div>
   <div class="table-wrap"><table id="items">
-  <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi</th><th>Qty (Boks)</th><th>Isi per Boks (pcs)</th><th>Harga/Boks (Rp)</th><th>Jumlah (Rp)</th><th>Porsi dari Total</th><th>Alokasi Diskon 1</th><th>Alokasi Diskon 2</th><th>Total Diskon</th><th>Jumlah Setelah Diskon</th><th>Harga Beli/Boks Setelah Diskon</th><th>Harga Beli/pcs Setelah Diskon</th><th>Aksi</th></tr></thead>
+  <thead><tr><th>No</th><th>Kode Barang</th><th>Deskripsi</th><th>Qty (Boks)</th><th>Isi per Boks (pcs)</th><th>Harga/Boks (Rp)</th><th class="rate-col">Diskon 2/Boks (Rp)</th><th>Jumlah (Rp)</th><th>Porsi dari Total</th><th>Alokasi Diskon 1</th><th>Alokasi Diskon 2</th><th>Total Diskon</th><th>Jumlah Setelah Diskon</th><th>Harga Beli/Boks Setelah Diskon</th><th>Harga Beli/pcs Setelah Diskon</th><th>Aksi</th></tr></thead>
   <tbody id="body"></tbody>
-  <tfoot><tr class="total-row"><td colspan="3">TOTAL</td><td id="totalQty">0</td><td></td><td></td><td id="totalGross">Rp 0</td><td id="totalShare">100%</td><td id="totalD1">Rp 0</td><td id="totalD2">Rp 0</td><td id="totalDisc">Rp 0</td><td id="totalNet">Rp 0</td><td></td><td></td><td></td></tr></tfoot>
+  <tfoot><tr class="total-row"><td colspan="3">TOTAL</td><td id="totalQty">0</td><td></td><td></td><td class="rate-col"></td><td id="totalGross">Rp 0</td><td id="totalShare">100%</td><td id="totalD1">Rp 0</td><td id="totalD2">Rp 0</td><td id="totalDisc">Rp 0</td><td id="totalNet">Rp 0</td><td></td><td></td><td></td></tr></tfoot>
   </table></div>
 </section>
 <section class="panel view-calc">
@@ -204,48 +207,58 @@ const body=document.getElementById('body');
 const fmt=n=>'Rp '+Math.round(Number(n)||0).toLocaleString('id-ID');
 const num=v=>{if(typeof v==='number')return v;return Number(String(v??'').replace(/[^\d-]/g,''))||0};
 function moneyInput(v, cls='num'){return `<input class="${cls} money" inputmode="numeric" value="${v}">`}
+const perBox=()=>document.getElementById('discMode').value==='box';
+/* alokasi Diskon 2: tarif per boks, atau proporsional terhadap nilai barang */
+const alloc2=(qty,rate,share,d2,box)=>box?Math.round(qty*(rate||0)):Math.round(share*d2);
+const rateSum=()=>rows().reduce((s,r)=>s+Math.round(r.qty*r.rate),0);
+function rateOk(){if(!perBox())return true;const a=rateSum(),b=num(document.getElementById('disc2').value);if(a===b)return true;alert('Total diskon per boks ('+fmt(a)+') belum sama dengan Diskon 2 di invoice ('+fmt(b)+'). Periksa tarif tiap barang.');return false}
 function addRow(data=['','','',0,1,0]){
  const tr=document.createElement('tr');
- tr.innerHTML=`<td class="rowno"></td><td>${moneyInput(data[0]||'','code')}</td><td>${moneyInput(data[1]||'','txt')}</td><td>${moneyInput(data[2]||0)}</td><td>${moneyInput(data[3]||1)}</td><td>${moneyInput(data[4]||0)}</td><td class="calc gross">0</td><td class="calc share">0%</td><td class="calc d1">0</td><td class="calc d2">0</td><td class="calc dt">0</td><td class="calc net">0</td><td class="calc box">0</td><td class="calc pcs">0</td><td><button class="btn danger" style="padding:6px 8px" onclick="this.closest('tr').remove();calculate()">Hapus</button></td>`;
+ tr.innerHTML=`<td class="rowno"></td><td>${moneyInput(data[0]||'','code')}</td><td>${moneyInput(data[1]||'','txt')}</td><td>${moneyInput(data[2]||0)}</td><td>${moneyInput(data[3]||1)}</td><td>${moneyInput(data[4]||0)}</td><td class="rate-col">${moneyInput(data[5]||0)}</td><td class="calc gross">0</td><td class="calc share">0%</td><td class="calc d1">0</td><td class="calc d2">0</td><td class="calc dt">0</td><td class="calc net">0</td><td class="calc box">0</td><td class="calc pcs">0</td><td><button class="btn danger" style="padding:6px 8px" onclick="this.closest('tr').remove();calculate()">Hapus</button></td>`;
  tr.querySelectorAll('input').forEach(i=>i.addEventListener('input',calculate));
  body.appendChild(tr);calculate();
 }
-function rows(){return [...body.querySelectorAll('tr')].map(tr=>{let i=tr.querySelectorAll('input');return {tr,code:i[0].value,desc:i[1].value,qty:num(i[2].value),pack:num(i[3].value),price:num(i[4].value)}})}
+function rows(){return [...body.querySelectorAll('tr')].map(tr=>{let i=tr.querySelectorAll('input');return {tr,code:i[0].value,desc:i[1].value,qty:num(i[2].value),pack:num(i[3].value),price:num(i[4].value),rate:num(i[5].value)}})}
 function calculate(){
  const rs=rows(),grossTotal=rs.reduce((s,r)=>s+r.qty*r.price,0),d1=num(document.getElementById('disc1').value),d2=num(document.getElementById('disc2').value);
  let sumD1=0,sumD2=0,sumNet=0,sumQty=0;
  rs.forEach((r,idx)=>{
   const gross=r.qty*r.price,share=grossTotal?gross/grossTotal:0;
-  const a1=Math.round(share*d1),a2=Math.round(share*d2),disc=a1+a2,net=gross-disc;
+  const a1=Math.round(share*d1),a2=alloc2(r.qty,r.rate,share,d2,perBox()),disc=a1+a2,net=gross-disc;
   sumD1+=a1;sumD2+=a2;sumNet+=net;sumQty+=r.qty;
   r.tr.querySelector('.rowno').textContent=idx+1;
   r.tr.querySelector('.gross').textContent=fmt(gross);r.tr.querySelector('.share').textContent=(share*100).toLocaleString('id-ID',{maximumFractionDigits:2})+'%';
   r.tr.querySelector('.d1').textContent=fmt(a1);r.tr.querySelector('.d2').textContent=fmt(a2);r.tr.querySelector('.dt').textContent=fmt(disc);r.tr.querySelector('.net').textContent=fmt(net);
   r.tr.querySelector('.box').textContent=fmt(r.qty?net/r.qty:0);r.tr.querySelector('.pcs').textContent=fmt(r.pack?net/r.qty/r.pack:0);
  });
+ const box2=perBox(),eff2=box2?sumD2:d2,warn=document.getElementById('rateWarn');
+ document.getElementById('items').classList.toggle('perbox',box2);
+ warn.style.display=box2&&sumD2!==d2?'':'none';
+ warn.textContent='Total diskon per boks '+fmt(sumD2)+' belum sama dengan Diskon 2 di invoice '+fmt(d2)+'. Isi kolom Diskon 2/Boks dengan benar sebelum menyimpan.';
  document.getElementById('discTotal').value=fmt(d1+d2);
  document.getElementById('totalQty').textContent=sumQty.toLocaleString('id-ID');document.getElementById('totalGross').textContent=fmt(grossTotal);
  document.getElementById('totalShare').textContent=(grossTotal?100:0)+'%';document.getElementById('totalD1').textContent=fmt(sumD1);document.getElementById('totalD2').textContent=fmt(sumD2);
- document.getElementById('totalDisc').textContent=fmt(sumD1+sumD2);document.getElementById('totalNet').textContent=fmt(sumNet);document.getElementById('computed').textContent=fmt(grossTotal-d1-d2);
- const invoiceTotal=num(document.getElementById('invoiceTotal').value),diff=invoiceTotal-(grossTotal-d1-d2);
+ document.getElementById('totalDisc').textContent=fmt(sumD1+sumD2);document.getElementById('totalNet').textContent=fmt(sumNet);document.getElementById('computed').textContent=fmt(grossTotal-d1-eff2);
+ const invoiceTotal=num(document.getElementById('invoiceTotal').value),diff=invoiceTotal-(grossTotal-d1-eff2);
  document.getElementById('difference').textContent=fmt(diff);
  const box=document.getElementById('differenceBox');box.classList.toggle('good',invoiceTotal!==0&&diff===0);box.classList.toggle('bad',invoiceTotal!==0&&diff!==0);
- document.getElementById('diffLabel').textContent=invoiceTotal===0?'Isi total invoice untuk pengecekan.':diff===0?'Cocok — tidak ada selisih.':(diff>0?'Total invoice lebih besar ':'Total invoice lebih kecil ')+fmt(Math.abs(diff))+'.';
+ document.getElementById('diffLabel').textContent=invoiceTotal===0?'Isi total invoice untuk pengecekan.':diff===0?'Cocok — tidak ada selisih.':(diff>0?'Total invoice lebih besar ':'Total invoice lebih kecil ')+fmt(Math.abs(diff))+(diff>0?'.':'.');
  renderPriceCards();
 }
 function resetItems(){
   if(!confirm('Kosongkan SEMUA isian (supplier, customer, no. invoice, tanggal, diskon, total invoice, dan semua barang)?\n\nInvoice yang sudah disimpan di Data Tersimpan tidak ikut terhapus.'))return;
   ['supplier','customer','invoice','date','disc1','disc2','invoiceTotal'].forEach(id=>{document.getElementById(id).value=''});
-  body.innerHTML='';calculate();
+  body.innerHTML='';document.getElementById('discMode').value='prop';calculate();
   const f=document.getElementById('invoice');if(f)f.focus();
 }
 function downloadCSV(){
+ if(!rateOk())return;
  const headers=['No','Kode Barang','Deskripsi','Qty (Boks)','Isi per Boks (pcs)','Harga/Boks (Rp)','Jumlah (Rp)','Porsi dari Total','Alokasi Diskon 1','Alokasi Diskon 2','Total Diskon','Jumlah Setelah Diskon','Harga Beli/Boks Setelah Diskon','Harga Beli/pcs Setelah Diskon'];
- const data=[headers,...rows().map((r,i)=>{let gross=r.qty*r.price,share=rows().reduce((s,x)=>s+x.qty*x.price,0)?gross/rows().reduce((s,x)=>s+x.qty*x.price,0):0;let a1=Math.round(share*num(document.getElementById('disc1').value)),a2=Math.round(share*num(document.getElementById('disc2').value)),net=gross-a1-a2;return [i+1,r.code,r.desc,r.qty,r.pack,r.price,gross,share,a1,a2,a1+a2,net,r.qty?net/r.qty:0,(r.qty&&r.pack)?net/r.qty/r.pack:0]})];
+ const data=[headers,...rows().map((r,i)=>{let gross=r.qty*r.price,share=rows().reduce((s,x)=>s+x.qty*x.price,0)?gross/rows().reduce((s,x)=>s+x.qty*x.price,0):0;let a1=Math.round(share*num(document.getElementById('disc1').value)),a2=alloc2(r.qty,r.rate,share,num(document.getElementById('disc2').value),perBox()),net=gross-a1-a2;return [i+1,r.code,r.desc,r.qty,r.pack,r.price,gross,share,a1,a2,a1+a2,net,r.qty?net/r.qty:0,(r.qty&&r.pack)?net/r.qty/r.pack:0]})];
  const csv=data.map(row=>row.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(';')).join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}));a.download='RUMUSKU-FITRI.csv';a.click();URL.revokeObjectURL(a.href)
 }
-document.querySelectorAll('#disc1,#disc2,#invoiceTotal').forEach(i=>i.addEventListener('input',calculate));
+document.querySelectorAll('#disc1,#disc2,#invoiceTotal,#discMode').forEach(i=>i.addEventListener('input',calculate));
 
 function renderPriceCards(){
   const rs=rows();
@@ -255,7 +268,7 @@ function renderPriceCards(){
   if(!rs.length){el.innerHTML='';return}
   el.innerHTML=rs.map(r=>{
     const gross=r.qty*r.price,share=grossTotal?gross/grossTotal:0;
-    const a1=Math.round(share*d1),a2=Math.round(share*d2),net=gross-a1-a2;
+    const a1=Math.round(share*d1),a2=alloc2(r.qty,r.rate,share,d2,perBox()),net=gross-a1-a2;
     const box=r.qty?net/r.qty:0, pcs=(r.qty&&r.pack)?net/r.qty/r.pack:0;
     return `<div class="price-card">
       <div class="pc-code">${r.code||'-'}</div>
@@ -361,12 +374,13 @@ document.getElementById('invModal').addEventListener('click',e=>{if(e.target.id=
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ivId)closeInvoice()});
 function getState(){
   const g=id=>document.getElementById(id).value;
-  return {x:Object.assign({},invX),supplier:g('supplier'),customer:g('customer'),invoice:g('invoice'),date:g('date'),
+  return {mode:g('discMode'),x:Object.assign({},invX),supplier:g('supplier'),customer:g('customer'),invoice:g('invoice'),date:g('date'),
     d1:num(g('disc1')),d2:num(g('disc2')),total:num(g('invoiceTotal')),
-    items:rows().map(r=>[r.code,r.desc,r.qty,r.pack,r.price])};
+    items:rows().map(r=>[r.code,r.desc,r.qty,r.pack,r.price,r.rate])};
 }
 function netOf(d){return d.items.reduce((s,i)=>s+i[2]*i[4],0)-d.d1-d.d2}
 function saveCurrent(notify){
+  if(!rateOk())return false;
   const d=getState();const id=(d.invoice||'').trim();
   if(!id){alert('Isi No. Invoice dulu agar bisa disimpan.');return false}
   const st=loadStore();const existed=!!st[id];d.savedAt=Date.now();st[id]=d;
@@ -380,7 +394,8 @@ function applyImport(d){
   set('supplier',d.supplier);set('customer',d.customer);set('invoice',d.invoice);set('date',d.date);
   document.getElementById('disc1').value=d.d1;document.getElementById('disc2').value=d.d2;
   document.getElementById('invoiceTotal').value=d.total||0;
-  body.innerHTML='';d.items.forEach(it=>addRow([esc(it[0]),esc(it[1]),it[2],it[3],it[4]]));calculate();
+  document.getElementById('discMode').value=d.mode==='box'?'box':'prop';
+  body.innerHTML='';d.items.forEach(it=>addRow([esc(it[0]),esc(it[1]),it[2],it[3],it[4],it[5]]));calculate();
 }
 /* ===== Foto sumber (IndexedDB) ===== */
 function phDB(){return new Promise((res,rej)=>{const r=indexedDB.open('rumusku_fitri_foto',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
@@ -448,19 +463,20 @@ function buildWorkbook(list){
     const ws=wb.addWorksheet(u),n=d.items.length,first=13,last=12+n,tot=13+n;
     const base={name:'Arial',size:10};
     const set=(addr,v,o={})=>{const c=ws.getCell(addr);c.value=v;c.font=Object.assign({},base,o.font||{});if(o.fill)c.fill=o.fill;if(o.nf)c.numFmt=o.nf;if(o.border)c.border=o.border;if(o.al)c.alignment=o.al;return c};
-    [5,13,36,12,12,15,17,11,15,15,14,18,20,18].forEach((w,i)=>ws.getColumn(i+1).width=w);
+    const pb=d.mode==='box';
+    [5,13,36,12,12,15,17,11,15,15,14,18,20,18].concat(pb?[18]:[]).forEach((w,i)=>ws.getColumn(i+1).width=w);
     set('A1','PERHITUNGAN HARGA BELI SETELAH DISKON',{font:{size:14,bold:true}});ws.getRow(1).height=17.25;
     [['Supplier',d.supplier],['Customer',d.customer],['No. Invoice',d.invoice],['Tanggal Invoice',d.date],['TOP / Jatuh Tempo','']].forEach((r,i)=>{
       set('A'+(3+i),r[0],{font:{bold:true}});set('C'+(3+i),r[1],{font:{color:BLUE}})});
     set('A9','Diskon 1 (Rp)',{font:{bold:true}});set('C9',d.d1,{font:{color:BLUE},fill:YEL,nf:NUM});
     set('A10','Diskon 2 (Rp)',{font:{bold:true}});set('C10',d.d2,{font:{color:BLUE},fill:YEL,nf:NUM});
     set('E9','<- sel kuning/huruf biru = isi manual (diskon sesuai invoice)',{font:{color:{argb:'FF666666'}}});
-    ['No','Kode Barang','Deskripsi','Qty (Boks)','Isi per Boks (pcs)','Harga/Boks (Rp)','Jumlah (Rp)','Porsi dari Total','Alokasi Diskon 1','Alokasi Diskon 2','Total Diskon','Jumlah Setelah Diskon','HARGA BELI/BOKS Setelah Diskon','Harga Beli/pcs Setelah Diskon']
+    ['No','Kode Barang','Deskripsi','Qty (Boks)','Isi per Boks (pcs)','Harga/Boks (Rp)','Jumlah (Rp)','Porsi dari Total','Alokasi Diskon 1','Alokasi Diskon 2','Total Diskon','Jumlah Setelah Diskon','HARGA BELI/BOKS Setelah Diskon','Harga Beli/pcs Setelah Diskon'].concat(pb?['Diskon 2/Boks (Rp)']:[])
       .forEach((h,i)=>set(String.fromCharCode(65+i)+'12',h,{font:{bold:true,color:{argb:'FFFFFFFF'}},fill:HD,border:BORDER,al:{horizontal:'center',vertical:'middle',wrapText:true}}));
     ws.getRow(12).height=45;
     const gt=d.items.reduce((s,i)=>s+i[2]*i[4],0);let sQ=0,sG=0,sH=0,sI=0,sJ=0,sK=0,sL=0;
     d.items.forEach((i,x)=>{
-      const r=first+x,gross=i[2]*i[4],sh=gt?gross/gt:0,a1=Math.round(sh*d.d1),a2=Math.round(sh*d.d2),net=gross-a1-a2,box=i[2]?net/i[2]:0,pcs=i[3]?box/i[3]:0;
+      const r=first+x,gross=i[2]*i[4],sh=gt?gross/gt:0,a1=Math.round(sh*d.d1),a2=alloc2(i[2],i[5],sh,d.d2,pb),net=gross-a1-a2,box=i[2]?net/i[2]:0,pcs=i[3]?box/i[3]:0;
       sQ+=i[2];sG+=gross;sH+=sh;sI+=a1;sJ+=a2;sK+=a1+a2;sL+=net;
       set('A'+r,x+1,{border:BORDER});
       set('B'+r,String(i[0]),{font:{color:BLUE},border:BORDER});set('C'+r,String(i[1]),{font:{color:BLUE},border:BORDER});
@@ -468,10 +484,11 @@ function buildWorkbook(list){
       set('G'+r,{formula:`D${r}*F${r}`,result:gross},{nf:NUM,border:BORDER});
       set('H'+r,{formula:`IF($G$${tot}=0,0,G${r}/$G$${tot})`,result:sh},{nf:PCT,border:BORDER});
       set('I'+r,{formula:`ROUND(H${r}*$C$9,0)`,result:a1},{nf:DEC,border:BORDER});
-      set('J'+r,{formula:`ROUND(H${r}*$C$10,0)`,result:a2},{nf:DEC,border:BORDER});
+      set('J'+r,{formula:pb?`ROUND(D${r}*O${r},0)`:`ROUND(H${r}*$C$10,0)`,result:a2},{nf:DEC,border:BORDER});
       set('K'+r,{formula:`I${r}+J${r}`,result:a1+a2},{nf:NUM,border:BORDER});
       set('L'+r,{formula:`G${r}-K${r}`,result:net},{nf:NUM,border:BORDER});
       set('M'+r,{formula:`IF(D${r}=0,0,L${r}/D${r})`,result:box},{font:{bold:true},fill:LB,nf:DEC,border:BORDER});
+      if(pb)set('O'+r,i[5]||0,{font:{color:BLUE},fill:YEL,nf:NUM,border:BORDER});
       set('N'+r,{formula:`IF(E${r}=0,0,M${r}/E${r})`,result:pcs},{nf:DEC,border:BORDER});
     });
     'ABCDEFGHIJKLMN'.split('').forEach(L=>set(L+tot,null,{font:{bold:true},fill:LB,border:BORDER}));
@@ -479,12 +496,12 @@ function buildWorkbook(list){
     const sum=(L,v,nf)=>set(L+tot,{formula:`SUM(${L}${first}:${L}${last})`,result:v},{font:{bold:true},fill:LB,nf,border:BORDER});
     sum('D',sQ,NUM);sum('G',sG,NUM);sum('H',sH,PCT);sum('I',sI,DEC);sum('J',sJ,DEC);sum('K',sK,NUM);sum('L',sL,NUM);
     const comp=gt-d.d1-d.d2,t=tot+2;
-    set('C'+t,'Total invoice setelah diskon (hitungan)',{font:{bold:true}});set('G'+t,{formula:`G${tot}-C9-C10`,result:comp},{nf:DEC});
+    set('C'+t,'Total invoice setelah diskon (hitungan)',{font:{bold:true}});set('G'+t,{formula:pb?`G${tot}-K${tot}`:`G${tot}-C9-C10`,result:comp},{nf:DEC});
     set('C'+(t+1),'Total tertera di invoice (isi manual)',{font:{bold:true}});set('G'+(t+1),d.total||null,{font:{color:BLUE},fill:YEL,nf:DEC});
     set('C'+(t+2),'Selisih (cek)',{font:{bold:true}});set('G'+(t+2),{formula:`IF(G${t+1}="","",G${t+1}-G${t})`,result:d.total?d.total-comp:''},{nf:DEC});
     const g={color:{argb:'FF444444'}},nr=t+4;
     set('A'+nr,'CATATAN:',{font:{bold:true}});
-    ['1. Diskon dibagi ke tiap barang secara proporsional terhadap nilai (Jumlah) masing-masing barang.',
+    [pb?'1. Diskon 1 dibagi proporsional terhadap nilai barang; Diskon 2 dihitung Qty x tarif per boks (kolom O).':'1. Diskon dibagi ke tiap barang secara proporsional terhadap nilai (Jumlah) masing-masing barang.',
      "2. Harga pada invoice diasumsikan sudah termasuk PPN (tertulis 'TOTAL INCLUDE PPN'), jadi tidak ditambah PPN lagi.",
      `3. Isi per boks (${d.items.map(i=>i[3]).join(', ')}) diambil dari nama barang di invoice; ubah jika berbeda.`,
      '4. Total di invoice diisi manual di sel kuning untuk pengecekan selisih.',
@@ -501,7 +518,7 @@ async function exportXLSX(list,fname){
     downloadFile(fname,buf,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }catch(err){alert('Gagal membuat file Excel: '+err.message)}
 }
-function exportCurrentXLSX(){const d=getState();if(!d.items.length){alert('Tabel barang masih kosong.');return}exportXLSX([d],'RUMUSKU-FITRI-'+(d.invoice||'invoice').replace(/[^\w\-]/g,'')+'.xlsx')}
+function exportCurrentXLSX(){const d=getState();if(!d.items.length){alert('Tabel barang masih kosong.');return}if(!rateOk())return;exportXLSX([d],'RUMUSKU-FITRI-'+(d.invoice||'invoice').replace(/[^\w\-]/g,'')+'.xlsx')}
 function exportAllXLSX(){const st=loadStore(),ids=Object.keys(st);if(!ids.length){alert('Belum ada invoice tersimpan.');return}exportXLSX(ids.map(i=>st[i]),'RUMUSKU-FITRI-semua-invoice.xlsx')}
 function downloadFile(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();URL.revokeObjectURL(a.href)}
 async function backupJSON(){const out=Object.assign({},loadStore()),fm=await phAll();if(Object.keys(fm).length)out.__fotos=fm;downloadFile('RUMUSKU-FITRI-backup.json',JSON.stringify(out),'application/json')}
@@ -518,7 +535,7 @@ function downloadAllCSV(){
   const head=['No. Invoice','Tanggal','Customer','Kode Barang','Deskripsi','Qty (Boks)','Isi per Boks (pcs)','Harga/Boks (Rp)','Jumlah (Rp)','Alokasi Diskon 1','Alokasi Diskon 2','Jumlah Setelah Diskon','Harga Beli/Boks Setelah Diskon','Harga Beli/pcs Setelah Diskon'];
   const out=[head];
   ids.forEach(id=>{const d=st[id],gt=d.items.reduce((s,i)=>s+i[2]*i[4],0);
-    d.items.forEach(i=>{const gross=i[2]*i[4],sh=gt?gross/gt:0,a1=Math.round(sh*d.d1),a2=Math.round(sh*d.d2),net=gross-a1-a2;
+    d.items.forEach(i=>{const gross=i[2]*i[4],sh=gt?gross/gt:0,a1=Math.round(sh*d.d1),a2=alloc2(i[2],i[5],sh,d.d2,d.mode==='box'),net=gross-a1-a2;
       out.push([id,d.date,d.customer,i[0],i[1],i[2],i[3],i[4],gross,a1,a2,net,i[2]?net/i[2]:0,(i[2]&&i[3])?net/i[2]/i[3]:0])})});
   const csv=out.map(r=>r.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(';')).join('\r\n');
   downloadFile('RUMUSKU-FITRI-semua-invoice.csv','\ufeff'+csv,'text/csv;charset=utf-8;');
