@@ -92,6 +92,7 @@ table{border-collapse:collapse;width:100%;min-width:1250px;background:#fff}th,td
     <div class="field"><label>Tanggal Invoice</label><input id="date" value="20/04/2026"></div></div>
   <button class="tab-btn active" id="tabCalc" onclick="showTab('calc')">Perhitungan</button>
   <button class="tab-btn" id="tabSaved" onclick="showTab('saved')">Data Tersimpan <span id="tabCount"></span></button>
+  <button class="tab-btn view-calc" id="btnXlsx" onclick="exportCurrentXLSX()" style="background:#16794a;color:#fff" title="Simpan perhitungan ini sebagai file Excel">📊 Simpan Excel</button>
   <button class="tab-btn" id="cloudBadge" onclick="cloudBadgeClick()" title="Status cloud (klik untuk sinkron / masuk)">☁</button>
   <div class="actions-bar">
       <button class="menu-btn" id="menuToggle" title="Menu" aria-label="Menu">⋮</button>
@@ -101,6 +102,7 @@ table{border-collapse:collapse;width:100%;min-width:1250px;background:#fff}th,td
         <button onclick="addRow();closeMenu()">＋ Tambah Barang</button>
         <button onclick="document.getElementById('invoiceTotal').focus();closeMenu()">Isi Total Invoice</button>
         <button onclick="window.print();closeMenu()">🖨 Cetak / Simpan PDF</button>
+        <button onclick="exportCurrentXLSX();closeMenu()">📊 Simpan Excel</button>
         <button onclick="downloadCSV();closeMenu()">⬇ Ekspor CSV</button>
         <button onclick="downloadAllCSV();closeMenu()">⬇ Ekspor Semua (CSV)</button>
         <button onclick="backupJSON();closeMenu()">⬇ Backup</button>
@@ -458,15 +460,15 @@ function buildWorkbook(list){
     ws.getRow(12).height=45;
     const gt=d.items.reduce((s,i)=>s+i[2]*i[4],0);let sQ=0,sG=0,sH=0,sI=0,sJ=0,sK=0,sL=0;
     d.items.forEach((i,x)=>{
-      const r=first+x,gross=i[2]*i[4],sh=gt?gross/gt:0,a1=sh*d.d1,a2=sh*d.d2,net=gross-a1-a2,box=i[2]?net/i[2]:0,pcs=i[3]?box/i[3]:0;
+      const r=first+x,gross=i[2]*i[4],sh=gt?gross/gt:0,a1=Math.round(sh*d.d1),a2=Math.round(sh*d.d2),net=gross-a1-a2,box=i[2]?net/i[2]:0,pcs=i[3]?box/i[3]:0;
       sQ+=i[2];sG+=gross;sH+=sh;sI+=a1;sJ+=a2;sK+=a1+a2;sL+=net;
       set('A'+r,x+1,{border:BORDER});
       set('B'+r,String(i[0]),{font:{color:BLUE},border:BORDER});set('C'+r,String(i[1]),{font:{color:BLUE},border:BORDER});
       set('D'+r,i[2],{font:{color:BLUE},nf:NUM,border:BORDER});set('E'+r,i[3],{font:{color:BLUE},nf:NUM,border:BORDER});set('F'+r,i[4],{font:{color:BLUE},nf:NUM,border:BORDER});
       set('G'+r,{formula:`D${r}*F${r}`,result:gross},{nf:NUM,border:BORDER});
       set('H'+r,{formula:`IF($G$${tot}=0,0,G${r}/$G$${tot})`,result:sh},{nf:PCT,border:BORDER});
-      set('I'+r,{formula:`H${r}*$C$9`,result:a1},{nf:DEC,border:BORDER});
-      set('J'+r,{formula:`H${r}*$C$10`,result:a2},{nf:DEC,border:BORDER});
+      set('I'+r,{formula:`ROUND(H${r}*$C$9,0)`,result:a1},{nf:DEC,border:BORDER});
+      set('J'+r,{formula:`ROUND(H${r}*$C$10,0)`,result:a2},{nf:DEC,border:BORDER});
       set('K'+r,{formula:`I${r}+J${r}`,result:a1+a2},{nf:NUM,border:BORDER});
       set('L'+r,{formula:`G${r}-K${r}`,result:net},{nf:NUM,border:BORDER});
       set('M'+r,{formula:`IF(D${r}=0,0,L${r}/D${r})`,result:box},{font:{bold:true},fill:LB,nf:DEC,border:BORDER});
