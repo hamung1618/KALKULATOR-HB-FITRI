@@ -452,6 +452,40 @@ document.getElementById('savedBody').addEventListener('click',e=>{
   if(x&&confirm('Hapus invoice '+x.dataset.del+' dari daftar tersimpan? (foto sumbernya ikut terhapus)')){const id=x.dataset.del;delete st[id];saveStore(st);cloudDelete(id);phDel(id).catch(()=>{}).then(renderSaved)}
 });
 
+/* Excel mode per boks: dibaca kiri ke kanan, harga - diskon = harga beli */
+function sheetPerBox(wb,d,nm){
+  const ws=wb.addWorksheet(nm),n=d.items.length,first=12,last=11+n,tot=12+n,NUM='#,##0;-#,##0;\\-',DEC='#,##0';
+  const thin={style:'thin'},border={top:thin,left:thin,bottom:thin,right:thin};
+  const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}}),YEL=fill('FFFFFF99'),LB=fill('FFD9E1F2');
+  const set=(a,v,o={})=>{const c=ws.getCell(a);c.value=v;c.font=Object.assign({name:'Arial',size:10},o.font||{});if(o.fill)c.fill=o.fill;if(o.nf)c.numFmt=o.nf;if(o.border)c.border=o.border;if(o.al)c.alignment=o.al;return c};
+  [5,13,28,10,10,14,13,13,17,14,17].forEach((w,i)=>ws.getColumn(i+1).width=w);
+  const inp={color:{argb:'FF0000FF'}},B={bold:true};
+  set('A1','HARGA BELI SETELAH DISKON',{font:{size:14,bold:true}});
+  [['Supplier',d.supplier],['Customer',d.customer],['No. Invoice',d.invoice],['Tanggal',d.date]].forEach((r,i)=>{set('A'+(3+i),r[0],{font:B});set('C'+(3+i),r[1])});
+  set('A8','Diskon 1 (Rp)',{font:B});set('C8',d.d1,{font:inp,fill:YEL,nf:NUM});
+  set('A9','Diskon 2 (Rp)',{font:B});set('C9',d.d2,{font:inp,fill:YEL,nf:NUM});
+  ['No','Kode Barang','Deskripsi','Qty (Boks)','Isi/Boks (pcs)','Harga Invoice per Boks','Diskon 1 per Boks','Diskon 2 per Boks','HARGA BELI per Boks','Harga Beli per pcs','Total Bayar']
+    .forEach((h,i)=>set(String.fromCharCode(65+i)+'11',h,{font:{bold:true,color:{argb:'FFFFFFFF'}},fill:fill('FF1F4E78'),border,al:{horizontal:'center',vertical:'middle',wrapText:true}}));
+  ws.getRow(11).height=32;
+  const gt=d.items.reduce((s,i)=>s+i[2]*i[4],0);let sQ=0,sT=0;
+  d.items.forEach((i,x)=>{const r=first+x,a1=gt?Math.round(i[2]*i[4]/gt*d.d1):0,g=i[2]?a1/i[2]:0,box=i[4]-g-(i[5]||0);sQ+=i[2];sT+=box*i[2];
+    const c=(L,v,o={})=>set(L+r,v,Object.assign({border},o)),f=(formula,result)=>({formula,result});
+    c('A',x+1);c('B',String(i[0]));c('C',String(i[1]));c('D',i[2],{font:inp,nf:NUM});c('E',i[3],{font:inp,nf:NUM});c('F',i[4],{font:inp,nf:NUM});
+    c('G',f(`IF(D${r}=0,0,ROUND(D${r}*F${r}/SUMPRODUCT($D$${first}:$D$${last},$F$${first}:$F$${last})*$C$8,0)/D${r})`,g),{nf:DEC});
+    c('H',i[5]||0,{font:inp,fill:YEL,nf:NUM});
+    c('I',f(`F${r}-G${r}-H${r}`,box),{font:B,fill:LB,nf:DEC});
+    c('J',f(`IF(E${r}=0,0,I${r}/E${r})`,i[3]?box/i[3]:0),{nf:DEC});
+    c('K',f(`D${r}*I${r}`,box*i[2]),{nf:DEC});});
+  'ABCDEFGHIJK'.split('').forEach(L=>set(L+tot,null,{fill:LB,border}));
+  set('C'+tot,'TOTAL',{font:B,fill:LB,border});
+  set('D'+tot,{formula:`SUM(D${first}:D${last})`,result:sQ},{font:B,fill:LB,border,nf:NUM});
+  set('K'+tot,{formula:`SUM(K${first}:K${last})`,result:sT},{font:B,fill:LB,border,nf:DEC});
+  set('A'+(tot+2),'Total tertera di invoice',{font:B});set('K'+(tot+2),d.total||null,{font:inp,fill:YEL,nf:DEC});
+  set('A'+(tot+3),'Selisih (harus 0)',{font:B});set('K'+(tot+3),{formula:`IF(K${tot+2}="","",ROUND(K${tot+2}-K${tot},0))`,result:d.total?Math.round(d.total-sT):''},{nf:NUM});
+  set('A'+(tot+5),'Harga beli per boks = harga invoice - diskon 1 - diskon 2. Kolom kuning diisi manual.');
+  ws.views=[{state:'frozen',xSplit:3,ySplit:11}];
+  ws.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0};
+}
 function buildWorkbook(list){
   const wb=new ExcelJS.Workbook(),used={};
   const NUM='#,##0;\\(#,##0\\);\\-',DEC='#,##0.00;\\(#,##0.00\\);\\-',PCT='0.00%';
@@ -460,23 +494,23 @@ function buildWorkbook(list){
   list.forEach((d,k)=>{
     let nm=list.length===1?'Harga Beli':String(d.invoice||'Invoice '+(k+1)).replace(/[\\\/\?\*\[\]:]/g,'').slice(0,28)||'Invoice';
     let u=nm,c=1;while(used[u])u=nm+'_'+(++c);used[u]=1;
+    if(d.mode==='box'){sheetPerBox(wb,d,u);return}
     const ws=wb.addWorksheet(u),n=d.items.length,first=13,last=12+n,tot=13+n;
     const base={name:'Arial',size:10};
     const set=(addr,v,o={})=>{const c=ws.getCell(addr);c.value=v;c.font=Object.assign({},base,o.font||{});if(o.fill)c.fill=o.fill;if(o.nf)c.numFmt=o.nf;if(o.border)c.border=o.border;if(o.al)c.alignment=o.al;return c};
-    const pb=d.mode==='box';
-    [5,13,36,12,12,15,17,11,15,15,14,18,20,18].concat(pb?[18]:[]).forEach((w,i)=>ws.getColumn(i+1).width=w);
+    [5,13,36,12,12,15,17,11,15,15,14,18,20,18].forEach((w,i)=>ws.getColumn(i+1).width=w);
     set('A1','PERHITUNGAN HARGA BELI SETELAH DISKON',{font:{size:14,bold:true}});ws.getRow(1).height=17.25;
     [['Supplier',d.supplier],['Customer',d.customer],['No. Invoice',d.invoice],['Tanggal Invoice',d.date],['TOP / Jatuh Tempo','']].forEach((r,i)=>{
       set('A'+(3+i),r[0],{font:{bold:true}});set('C'+(3+i),r[1],{font:{color:BLUE}})});
     set('A9','Diskon 1 (Rp)',{font:{bold:true}});set('C9',d.d1,{font:{color:BLUE},fill:YEL,nf:NUM});
     set('A10','Diskon 2 (Rp)',{font:{bold:true}});set('C10',d.d2,{font:{color:BLUE},fill:YEL,nf:NUM});
     set('E9','<- sel kuning/huruf biru = isi manual (diskon sesuai invoice)',{font:{color:{argb:'FF666666'}}});
-    ['No','Kode Barang','Deskripsi','Qty (Boks)','Isi per Boks (pcs)','Harga/Boks (Rp)','Jumlah (Rp)','Porsi dari Total','Alokasi Diskon 1','Alokasi Diskon 2','Total Diskon','Jumlah Setelah Diskon','HARGA BELI/BOKS Setelah Diskon','Harga Beli/pcs Setelah Diskon'].concat(pb?['Diskon 2/Boks (Rp)']:[])
+    ['No','Kode Barang','Deskripsi','Qty (Boks)','Isi per Boks (pcs)','Harga/Boks (Rp)','Jumlah (Rp)','Porsi dari Total','Alokasi Diskon 1','Alokasi Diskon 2','Total Diskon','Jumlah Setelah Diskon','HARGA BELI/BOKS Setelah Diskon','Harga Beli/pcs Setelah Diskon']
       .forEach((h,i)=>set(String.fromCharCode(65+i)+'12',h,{font:{bold:true,color:{argb:'FFFFFFFF'}},fill:HD,border:BORDER,al:{horizontal:'center',vertical:'middle',wrapText:true}}));
     ws.getRow(12).height=45;
     const gt=d.items.reduce((s,i)=>s+i[2]*i[4],0);let sQ=0,sG=0,sH=0,sI=0,sJ=0,sK=0,sL=0;
     d.items.forEach((i,x)=>{
-      const r=first+x,gross=i[2]*i[4],sh=gt?gross/gt:0,a1=Math.round(sh*d.d1),a2=alloc2(i[2],i[5],sh,d.d2,pb),net=gross-a1-a2,box=i[2]?net/i[2]:0,pcs=i[3]?box/i[3]:0;
+      const r=first+x,gross=i[2]*i[4],sh=gt?gross/gt:0,a1=Math.round(sh*d.d1),a2=Math.round(sh*d.d2),net=gross-a1-a2,box=i[2]?net/i[2]:0,pcs=i[3]?box/i[3]:0;
       sQ+=i[2];sG+=gross;sH+=sh;sI+=a1;sJ+=a2;sK+=a1+a2;sL+=net;
       set('A'+r,x+1,{border:BORDER});
       set('B'+r,String(i[0]),{font:{color:BLUE},border:BORDER});set('C'+r,String(i[1]),{font:{color:BLUE},border:BORDER});
@@ -484,11 +518,10 @@ function buildWorkbook(list){
       set('G'+r,{formula:`D${r}*F${r}`,result:gross},{nf:NUM,border:BORDER});
       set('H'+r,{formula:`IF($G$${tot}=0,0,G${r}/$G$${tot})`,result:sh},{nf:PCT,border:BORDER});
       set('I'+r,{formula:`ROUND(H${r}*$C$9,0)`,result:a1},{nf:DEC,border:BORDER});
-      set('J'+r,{formula:pb?`ROUND(D${r}*O${r},0)`:`ROUND(H${r}*$C$10,0)`,result:a2},{nf:DEC,border:BORDER});
+      set('J'+r,{formula:`ROUND(H${r}*$C$10,0)`,result:a2},{nf:DEC,border:BORDER});
       set('K'+r,{formula:`I${r}+J${r}`,result:a1+a2},{nf:NUM,border:BORDER});
       set('L'+r,{formula:`G${r}-K${r}`,result:net},{nf:NUM,border:BORDER});
       set('M'+r,{formula:`IF(D${r}=0,0,L${r}/D${r})`,result:box},{font:{bold:true},fill:LB,nf:DEC,border:BORDER});
-      if(pb)set('O'+r,i[5]||0,{font:{color:BLUE},fill:YEL,nf:NUM,border:BORDER});
       set('N'+r,{formula:`IF(E${r}=0,0,M${r}/E${r})`,result:pcs},{nf:DEC,border:BORDER});
     });
     'ABCDEFGHIJKLMN'.split('').forEach(L=>set(L+tot,null,{font:{bold:true},fill:LB,border:BORDER}));
@@ -496,12 +529,12 @@ function buildWorkbook(list){
     const sum=(L,v,nf)=>set(L+tot,{formula:`SUM(${L}${first}:${L}${last})`,result:v},{font:{bold:true},fill:LB,nf,border:BORDER});
     sum('D',sQ,NUM);sum('G',sG,NUM);sum('H',sH,PCT);sum('I',sI,DEC);sum('J',sJ,DEC);sum('K',sK,NUM);sum('L',sL,NUM);
     const comp=gt-d.d1-d.d2,t=tot+2;
-    set('C'+t,'Total invoice setelah diskon (hitungan)',{font:{bold:true}});set('G'+t,{formula:pb?`G${tot}-K${tot}`:`G${tot}-C9-C10`,result:comp},{nf:DEC});
+    set('C'+t,'Total invoice setelah diskon (hitungan)',{font:{bold:true}});set('G'+t,{formula:`G${tot}-C9-C10`,result:comp},{nf:DEC});
     set('C'+(t+1),'Total tertera di invoice (isi manual)',{font:{bold:true}});set('G'+(t+1),d.total||null,{font:{color:BLUE},fill:YEL,nf:DEC});
     set('C'+(t+2),'Selisih (cek)',{font:{bold:true}});set('G'+(t+2),{formula:`IF(G${t+1}="","",G${t+1}-G${t})`,result:d.total?d.total-comp:''},{nf:DEC});
     const g={color:{argb:'FF444444'}},nr=t+4;
     set('A'+nr,'CATATAN:',{font:{bold:true}});
-    [pb?'1. Diskon 1 dibagi proporsional terhadap nilai barang; Diskon 2 dihitung Qty x tarif per boks (kolom O).':'1. Diskon dibagi ke tiap barang secara proporsional terhadap nilai (Jumlah) masing-masing barang.',
+    ['1. Diskon dibagi ke tiap barang secara proporsional terhadap nilai (Jumlah) masing-masing barang.',
      "2. Harga pada invoice diasumsikan sudah termasuk PPN (tertulis 'TOTAL INCLUDE PPN'), jadi tidak ditambah PPN lagi.",
      `3. Isi per boks (${d.items.map(i=>i[3]).join(', ')}) diambil dari nama barang di invoice; ubah jika berbeda.`,
      '4. Total di invoice diisi manual di sel kuning untuk pengecekan selisih.',
